@@ -90,7 +90,8 @@ export const SHAPES = [
   { name: 'DRAW', start: 0.03, side: -1.4, launch: -1, lift: 0.95, speed: 1.025, brake: 0.65 },
   { name: 'FADE', start: -0.03, side: 1.4, launch: 1.5, lift: 1.04, speed: 0.965, brake: 1.3 },
   { name: 'HIGH', start: 0, side: 0, launch: 6, lift: 1.06, speed: 0.915, brake: 1.45 },
-  { name: 'LOW', start: 0, side: 0, launch: -3, lift: 0.84, speed: 1.045, brake: 0.55 },
+  // a stinger: leaves low with plenty of spin, climbs late, runs out on landing
+  { name: 'STINGER', start: 0, side: 0, launch: -11, lift: 2.2, speed: 0.88, brake: 0.45 },
 ];
 export const MAX_POWER = 1.12, SHANK_AT = 1.08;
 
@@ -168,6 +169,29 @@ function trees(b, hole) {
           b.lift = 0; b.side = 0; b.hit = i;
           return E_TREE;
         }
+      }
+    }
+  }
+  // broad trees: a squat crown that swallows the ball's pace, on a short trunk
+  const T = hole.trees || [];
+  for (let i = 0; i < T.length; i++) {
+    if (P.length + i === b.hit) continue;
+    const t = T[i], ch = t.h - t.r * 0.6;
+    if (b.y > t.h + 1) continue;
+    const dx = b.x - t.x, dz = b.z - t.z, hr = t.r * 0.85, vr = t.r * 0.62, dy = b.y - ch;
+    if ((dx * dx + dz * dz) / (hr * hr) + (dy * dy) / (vr * vr) < 1) {
+      b.vx *= 0.2; b.vz *= 0.2;
+      b.vy = b.vy > 0 ? -b.vy * 0.2 : b.vy * 0.4;
+      b.lift = 0; b.side = 0; b.hit = P.length + i;
+      return E_TREE;
+    }
+    if (b.y < ch - vr && dx * dx + dz * dz < 0.12) {
+      const d = Math.sqrt(dx * dx + dz * dz) || 1e-6, nx = dx / d, nz = dz / d, vn = b.vx * nx + b.vz * nz;
+      if (vn < 0) {
+        b.vx = (b.vx - 2 * vn * nx) * 0.45;
+        b.vz = (b.vz - 2 * vn * nz) * 0.45;
+        b.lift = 0; b.side = 0; b.hit = P.length + i;
+        return E_TREE;
       }
     }
   }

@@ -228,8 +228,9 @@ export function drawGolfer(buf, cam, body, sunScreen) {
 }
 
 // The long sunset shadow, cast toward the camera.
-const mask = new Uint8Array(W * H);
+let mask = new Uint8Array(0);
 export function drawShadow(buf, cam, body) {
+  if (mask.length !== W * H) mask = new Uint8Array(W * H);
   const sh = Math.hypot(SUN.x, SUN.z), sdx = -SUN.x / sh, sdz = -SUN.z / sh, tan = 0.36;
   const onGround = (p) => [p[0] + (sdx * p[1]) / tan, 0, p[2] + (sdz * p[1]) / tan];
   let x0 = W, y0 = H, x1 = 0, y1 = 0;

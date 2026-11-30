@@ -12,6 +12,7 @@ export function unlock() {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
 export const toggleMute = () => (muted = !muted);
+export const setMuted = (m) => (muted = m);
 export const isMuted = () => muted;
 
 const ok = () => ac && !muted && ac.state === 'running';

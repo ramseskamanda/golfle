@@ -1,26 +1,28 @@
 // The game: state, input, the camera and a frame loop that only runs while
 // something moves (and ticks at 10 fps for the idle life otherwise).
 
-import { makeHole, dayNumber, SURF_NAME, OB, ROUGH, FAIRWAY, FRINGE, GREEN, SAND, WATER, TEE, CUT } from './course.js';
+import { makeHole, dayNumber, launched, SURF_NAME, OB, ROUGH, FAIRWAY, FRINGE, GREEN, SAND, WATER, TEE, CUT } from './course.js';
 import { CLUBS, PUTTER, LIE, SHAPES, pickClub, MAX_POWER, calibrate, launch, strike, step, rollOf, dropPoint, FLY, ROLL, REST, HOLED, SPLASH, E_LAND, E_TREE, E_LIP, DT } from './physics.js';
 import { camera, same, addressCamera, F, CX, CY } from './camera.js';
 import { createWorld, W, H } from './world.js';
+import { setSize } from './screen.js';
 import { pose, drawGolfer, drawShadow, stance } from './golfer.js';
 import { createHud, yards } from './hud.js';
 import { clamp, bayer } from './math.js';
 import * as sfx from './audio.js';
+import * as ui from './ui.js';
+import { startAnalytics, track } from './analytics.js';
 
 const cv = document.getElementById('c');
 const ctx = cv.getContext('2d', { alpha: false });
-const img = ctx.createImageData(W, H);
-const buf = new Uint32Array(img.data.buffer);
-const bg = new Uint32Array(W * H), types = new Uint8Array(W * H), prev = new Uint32Array(W * H);
+let img, buf, bg, types, prev; // sized to the window by fit()
 
 calibrate();
 // today's hole, or a past one with ?n=12
 const today = dayNumber(), asked = parseInt(new URLSearchParams(location.search).get('n'), 10);
-const hole = makeHole(asked >= 1 && asked <= today ? asked : today);
-const official = hole.number === today && !location.search.includes('debug'); // only today's round is kept and shared
+const hole = makeHole(asked >= 1 && (asked <= today || location.search.includes('debug')) ? asked : today);
+// only today's round is kept and shared (not in the preview before launch, nor in debug)
+const official = hole.number === today && launched() && !location.search.includes('debug');
 const world = createWorld(hole);
 const hud = createHud(hole);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -29,7 +31,7 @@ const g = {
   state: 'aim', ball: { x: 0, z: 0 }, lie: TEE, strokes: 0, heading: 0, club: 0, putt: false,
   s: 0, power: 0, shape: 0, shapeNow: 0, guide: 0, look: 0, breath: 0, timer: 0, from: 0, follow: 0, acc: 0,
   flight: null, shot: null, trail: [], msg: null, next: null, hint: true,
-  lieName: '', clubName: '', toPin: 0, stand: null, shots: [], card: [], practice: !official, result: null, toast: null, touch: matchMedia('(pointer: coarse)').matches,
+  lieName: '', clubName: '', toPin: 0, stand: null, shots: [], card: [], practice: !official, preview: !launched(), result: null, toast: null, touch: matchMedia('(pointer: coarse)').matches,
 };
 let chase = null, lastCam = null, dissolve = -1;
 
@@ -109,6 +111,7 @@ function impact() {
   g.flight = launch(g.ball.x, g.ball.z, g.club, g.shot.heading, g.shot.power, g.shot.shape, g.lie);
   g.strokes++;
   g.shots.push([g.shot.club, g.shot.heading, g.shot.power, g.shot.shape]);
+  if (!g.practice && g.shots.length === 1) track('round-start');
   g.state = 'flight';
   g.timer = 0; g.follow = 0; g.acc = 0; g.trail.length = 0;
   const a = addressCam();
@@ -144,7 +147,11 @@ function finish(b) {
   g.card.push(r.mark);
   if (r.holed) {
     sfx.cup();
-    if (!g.practice) g.result = { strokes: g.strokes, card: g.card.slice() };
+    if (!g.practice) {
+      g.result = { strokes: g.strokes, card: g.card.slice() };
+      track('holed', scoreName(g.strokes, hole.par));
+      setTimeout(openStats, 1600);
+    }
     g.holedName = scoreName(g.strokes, hole.par);
     g.msg = null;
     g.next = 'holed';
@@ -195,21 +202,37 @@ function restore() {
   return true;
 }
 
-// The shared result: Wordle-style text, one square per shot.
-const EMOJI = { fairway: '🟩', rough: '🟫', sand: '🟨', water: '🟦', out: '🟥', green: '🟢', cup: '⛳' };
-function shareText() {
-  const r = g.result, d = r.strokes - hole.par;
-  const rel = d === 0 ? 'E' : d > 0 ? `+${d}` : `${d}`;
-  return `Golfle #${hole.number} · ${r.strokes} (${rel})\n${r.card.map((m) => EMOJI[m]).join('')}\n${location.origin}${location.pathname}`;
-}
+// Sharing: the result as text, or the finished hole as a picture.
+function shareText() { return ui.shareText(hole.number, g.result, hole.par); }
 async function share() {
   const text = shareText();
+  track('share-text');
   try {
     if (navigator.share && g.touch) await navigator.share({ text });
-    else { await navigator.clipboard.writeText(text); g.toast = ['COPIED', performance.now()]; }
+    else { await navigator.clipboard.writeText(text); g.toast = ['RESULT COPIED', performance.now()]; }
   } catch { /* the share sheet was dismissed */ }
   wake();
 }
+async function shareCard() {
+  // render the holed screen without buttons, at 4× in whole pixels
+  g.card4share = true; render(performance.now() / 1000, 0); g.card4share = false;
+  const k = 4, c = document.createElement('canvas');
+  c.width = W * k; c.height = H * k;
+  const x = c.getContext('2d');
+  x.imageSmoothingEnabled = false;
+  x.drawImage(cv, 0, 0, W * k, H * k);
+  render(performance.now() / 1000, 0);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  const file = new File([blob], `golfle-${hole.number}.png`, { type: 'image/png' });
+  track('share-card');
+  try {
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text: shareText() });
+    else if (window.ClipboardItem) { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); g.toast = ['CARD COPIED', performance.now()]; }
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); }
+  } catch { /* dismissed */ }
+  wake();
+}
+const openStats = () => ui.showStats({ share, shareCard });
 
 // ---- cameras ----------------------------------------------------------------
 
@@ -326,31 +349,16 @@ let render = function (t, dt) {
   drawShadow(buf, cam, body);
 
   const depth = (x, z) => (x - cam.x) * cam.kx + (z - cam.z) * cam.kz;
-  const items = [];
-  for (const p of hole.palms) {
-    const d = depth(p.x, p.z);
-    if (d > 0.4 && d < 900) items.push([d, 0, p]);
-  }
-  items.push([depth(hole.pin.x, hole.pin.z), 1]);
-  items.push([depth(st.x, st.z), 2]);
   const ball = g.flight && g.state !== 'aim' ? g.flight : { x: g.ball.x, y: 0, z: g.ball.z, phase: REST };
   // at address the ball sits just ahead of the club head: always draw it on top
   const resting = g.state === 'aim' || g.state === 'back' || g.state === 'down';
-  if (ball.phase !== HOLED) items.push([resting ? Math.min(depth(ball.x, ball.z), depth(st.x, st.z)) - 0.05 : depth(ball.x, ball.z) - 0.05, 3]);
-  items.sort((a, b) => b[0] - a[0]);
-
   const [sx, sy] = world.sun();
-  for (const [, kind, p] of items) {
-    if (kind === 0) world.palm(buf, cam, p, t, reduced);
-    else if (kind === 1) world.flag(buf, cam, t, reduced);
-    else if (kind === 3) world.ball(buf, cam, ball, g.state === 'flight' ? g.trail : []);
-    else {
-      let dx = sx - CX + 40, dy = -(sy - CY);
-      if (sx < -500) { dx = 0.3; dy = 1; }
-      const l = Math.hypot(dx, dy) || 1;
-      drawGolfer(buf, cam, body, [dx / l, dy / l]);
-    }
-  }
+  let dx = sx - CX + 40, dy = -(sy - CY);
+  if (sx < -500) { dx = 0.3; dy = 1; }
+  const l = Math.hypot(dx, dy) || 1;
+  const extras = [[depth(st.x, st.z), () => drawGolfer(buf, cam, body, [dx / l, dy / l])]];
+  if (ball.phase !== HOLED) extras.push([(resting ? Math.min(depth(ball.x, ball.z), depth(st.x, st.z)) : depth(ball.x, ball.z)) - 0.05, () => world.ball(buf, cam, ball, g.state === 'flight' ? g.trail : [])]);
+  world.scenery(buf, cam, t, reduced, extras);
 
   g.toPin = Math.hypot(hole.pin.x - g.ball.x, hole.pin.z - g.ball.z);
   hud.draw(buf, g, t);
@@ -392,9 +400,11 @@ cv.addEventListener('pointerdown', (e) => {
   sfx.unlock();
   g.touch = e.pointerType === 'touch';
   const p = canvasPoint(e);
+  const ic = hud.icon(p.x, p.y);
+  if (ic) { ({ help: ui.showHelp, stats: openStats, menu: () => ui.showMenu({ onSound: () => sfx.setMuted(!ui.settings.sound) }) })[ic](); return; }
   if (g.state === 'holed') {
     const b = hud.button(p.x, p.y);
-    if (b === 'share') share(); else if (b === 'again') { restart(); wake(); }
+    if (b === 'share') openStats(); else if (b === 'again') { restart(); wake(); }
     return;
   }
   if (g.state === 'result') { g.timer = 99; wake(); return; }
@@ -438,6 +448,7 @@ cv.addEventListener('pointerup', (e) => pointerEnd(e, false));
 cv.addEventListener('pointercancel', (e) => pointerEnd(e, true));
 
 addEventListener('keydown', (e) => {
+  if (ui.isOpen()) return;
   sfx.unlock();
   switch (e.code) {
     case 'ArrowLeft': keys.left = true; break;
@@ -453,8 +464,8 @@ addEventListener('keydown', (e) => {
       break;
     case 'Escape': if (g.state === 'back') { keys.space = false; g.state = 'aim'; refresh(); } break;
     case 'KeyA': case 'KeyD': case 'KeyW': case 'KeyS': keys[e.code[3].toLowerCase()] = true; refresh(); break;
-    case 'KeyC': if (g.state === 'holed' && g.result) share(); break;
-    case 'KeyM': sfx.toggleMute(); break;
+    case 'KeyC': if (g.result) openStats(); break;
+    case 'KeyM': ui.settings.sound = !ui.settings.sound; ui.saveSettings(); sfx.setMuted(!ui.settings.sound); break;
     case 'KeyR': restart(); break;
     default: return;
   }
@@ -469,21 +480,34 @@ addEventListener('keyup', (e) => {
   wake();
 });
 
-// ---- size: whole device pixels per game pixel where possible --------------------
+// ---- size: fill the window, whole device pixels per game pixel -----------------
 
+const stage = document.getElementById('stage');
 function fit() {
-  const dpr = devicePixelRatio || 1;
-  const k = Math.floor(Math.min((innerWidth * dpr) / W, (innerHeight * dpr) / H));
-  let w = (W * k) / dpr, h = (H * k) / dpr;
-  if (k < 2 || w < innerWidth * 0.7) { const f = Math.min(innerWidth / W, innerHeight / H); w = W * f; h = H * f; }
-  cv.style.width = `${w}px`;
-  cv.style.height = `${h}px`;
+  const dpr = devicePixelRatio || 1, vw = stage.clientWidth * dpr, vh = stage.clientHeight * dpr;
+  const portrait = vh > vw * 1.05, [bw, bh] = portrait ? [180, 320] : [320, 180];
+  const k = Math.max(1, Math.floor(Math.min(vw / bw, vh / bh)));
+  const w = Math.min(portrait ? 270 : 480, Math.floor(vw / k)), h = Math.min(portrait ? 480 : 270, Math.floor(vh / k));
+  if (w !== W || h !== H || !img) {
+    setSize(w, h);
+    cv.width = w; cv.height = h;
+    img = ctx.createImageData(w, h);
+    buf = new Uint32Array(img.data.buffer);
+    bg = new Uint32Array(w * h); types = new Uint8Array(w * h); prev = new Uint32Array(w * h);
+    lastCam = null; dissolve = -1;
+  }
+  cv.style.width = `${(w * k) / dpr}px`;
+  cv.style.height = `${(h * k) / dpr}px`;
+  if (g.stand) wake();
 }
 addEventListener('resize', fit);
 fit();
 
+sfx.setMuted(!ui.settings.sound);
+startAnalytics();
 if (!restore()) address(hole.tee.x, hole.tee.z, TEE);
 wake();
+if (!location.search.includes('debug')) ui.firstVisit();
 
 // ?debug: a handle for local testing (jump to a lie, time the frames)
 if (location.search.includes('debug')) {
@@ -499,7 +523,7 @@ if (location.search.includes('debug')) {
     swing: (power, shape = 0) => { g.shape = shape; startBack(); g.power = power; g.s = Math.min(1, power); refresh(); release(); },
     pose: (s, state = 'back') => { g.state = state; g.s = s; g.power = Math.max(0, s); refresh(); draw(clock, 0); },
     refresh: () => { refresh(); draw(clock, 0); },
-    shareText,
+    shareText, shareCard, openStats,
     bench: (n = 50) => { const a = performance.now(); for (let i = 0; i < n; i++) { lastCam = null; draw(clock, 0); } return (performance.now() - a) / n; },
   };
 }

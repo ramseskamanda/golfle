@@ -6,7 +6,8 @@ import { OB, ROUGH, FAIRWAY, FRINGE, GREEN, SAND, WATER, TEE, CUT } from './cour
 import { hash, bayer, rng, clamp, TAU } from './math.js';
 import { project } from './camera.js';
 
-export const W = 320, H = 180;
+import { W, H } from './screen.js';
+export { W, H };
 const DEG = Math.PI / 180;
 
 // Where the sun is: low, a little right of the line of the hole.
@@ -96,6 +97,8 @@ const [M_OB, M_OB2, M_RO, M_RO2, M_FW, M_FW2, M_FR, M_GR, M_GR2, M_SA, M_SA2, M_
 const fogged = (h) => [0, 1, 2, 3].map((i) => pack(mix(hex(h), HZ, i * 0.2)));
 const P_TRUNK = fogged(PALM.trunk), P_FROND = fogged(PALM.frond), P_LEAF = fogged(PALM.leaf);
 const P_RIM = col(PALM.rim), P_GLOW = col(PALM.glow);
+// Broad trees: dark leaves in three tones, bark, a warm rim where the sun catches them.
+const T_DARK = fogged('#192a20'), T_MID = fogged('#243d2c'), T_LIGHT = fogged('#355236'), T_BARK = fogged('#2c1f26');
 const fogLevel = (d) => (d < 80 ? 0 : Math.min(3, (Math.log(d / 80) * 1.7) | 0));
 
 const C = {
@@ -169,6 +172,12 @@ export function createWorld(hole) {
         stamp(tx + ca * r + (sdx * y) / tan, tz + sa * r + (sdz * y) / tan, 0.38, 190);
       }
     }
+  }
+
+  for (const t of hole.trees) {
+    const tan = Math.max(0.3, t.h / 40), ch = t.h - t.r * 0.6;
+    for (let u = 0; u <= 1; u += 0.05) stamp(t.x + (sdx * ch * u) / tan, t.z + (sdz * ch * u) / tan, 0.25, 235 - 60 * u);
+    for (const [dx, dy, dz, rr] of t.lumps) stamp(t.x + dx + (sdx * (ch + dy)) / tan, t.z + dz + (sdz * (ch + dy)) / tan, rr * 0.95, 215);
   }
 
   // Green slope dots: they drift downhill, so you can read the break.
@@ -377,6 +386,53 @@ export function createWorld(hole) {
     }
   }
 
+  // A broad tree: a short trunk under a crown of overlapping lumps, shaded as
+  // round masses lit from behind. Its seed keeps the leaf pattern still.
+  function tree(buf, cam, tr, t, still) {
+    if (!project(cam, tr.x, 0, tr.z, P) || P.z < 3) return;
+    const lv = fogLevel(P.z), bx = P.x, by = P.y, ch = tr.h - tr.r * 0.6;
+    if (project(cam, tr.x, ch, tr.z, Q)) line(buf, bx, by, Q.x, Q.y, T_BARK[lv], Math.max(1, Math.round(0.32 * P.s)));
+    const sway = still ? 0 : Math.sin(t * 0.8 + tr.ph) * 0.06, seed = (tr.ph * 1000) | 0;
+    for (const [dx, dy, dz, rr] of tr.lumps) {
+      if (!project(cam, tr.x + dx + sway * (dy + tr.r), ch + dy, tr.z + dz, Q)) continue;
+      const r = Math.min(90, rr * Q.s), cx = Q.x, cy = Q.y;
+      if (r < 0.8) { plot(buf, cx, cy, T_DARK[lv]); continue; }
+      let sx = sunX - cx, sy = -(sunY - cy);
+      const sl = Math.hypot(sx, sy) || 1;
+      sx /= sl; sy /= sl;
+      const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(H - 1, Math.ceil(cy + r));
+      const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(W - 1, Math.ceil(cx + r));
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const nx = (x + 0.5 - cx) / r, ny = (cy - y - 0.5) / r, d2 = nx * nx + ny * ny;
+          if (d2 > 1) continue;
+          const leaf = hash(((x - cx) >> 1) + seed, (y - cy) >> 1);
+          let c = ny > 0.25 + leaf * 0.3 ? T_LIGHT[lv] : leaf < 0.35 ? T_DARK[lv] : T_MID[lv];
+          if (lv < 2 && d2 > 0.62 && nx * sx + ny * sy > 0.55 && leaf > 0.3) c = P_RIM;
+          buf[y * W + x] = c;
+        }
+      }
+    }
+  }
+
+  // Everything that stands on the course, drawn far to near. extras are
+  // [depth, draw] pairs for the golfer and the ball.
+  function scenery(buf, cam, t, still, extras, flagT = t) {
+    const depth = (x, z) => (x - cam.x) * cam.kx + (z - cam.z) * cam.kz;
+    const items = [];
+    for (const p of hole.palms) { const d = depth(p.x, p.z); if (d > 0.4 && d < 900) items.push([d, 0, p]); }
+    for (const tr of hole.trees) { const d = depth(tr.x, tr.z); if (d > 0.4 && d < 900) items.push([d, 1, tr]); }
+    items.push([depth(hole.pin.x, hole.pin.z), 2, null]);
+    for (const [d, draw] of extras) items.push([d, 3, draw]);
+    items.sort((a, b) => b[0] - a[0]);
+    for (const [, k, o] of items) {
+      if (k === 0) palm(buf, cam, o, t, still);
+      else if (k === 1) tree(buf, cam, o, t, still);
+      else if (k === 2) flag(buf, cam, flagT, still);
+      else o();
+    }
+  }
+
   // The flag is drawn at least ~8 px tall so you can always find the pin.
   function flag(buf, cam, t, still) {
     const p = hole.pin;
@@ -456,5 +512,5 @@ export function createWorld(hole) {
     }
   }
 
-  return { backdrop, overlays, palm, flag, ball, aim, launch, sun: () => [sunX, sunY] };
+  return { backdrop, overlays, scenery, ball, aim, launch, sun: () => [sunX, sunY] };
 }

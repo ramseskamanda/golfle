@@ -60,15 +60,10 @@ function frame(i) {
   const body = pose(g);
   drawShadow(buf, cam, body);
   const depth = (x, z) => (x - cam.x) * cam.kx + (z - cam.z) * cam.kz;
-  const items = hole.palms.map((p) => [depth(p.x, p.z), 0, p]).filter(([d]) => d > 0.4 && d < 900);
-  items.push([depth(hole.pin.x, hole.pin.z), 1], [depth(stand.x, stand.z), 2], [Math.min(depth(0, 0), depth(stand.x, stand.z)) - 0.05, 3]);
-  items.sort((a, b) => b[0] - a[0]);
-  for (const [, kind, p] of items) {
-    if (kind === 0) world.palm(buf, cam, p, t, true);
-    else if (kind === 1) world.flag(buf, cam, (i / N) * ((16 * Math.PI) / 7), false);
-    else if (kind === 2) drawGolfer(buf, cam, body, [sdx0 / sl, sdy0 / sl]);
-    else world.ball(buf, cam, { x: 0, y: 0, z: 0 }, []);
-  }
+  world.scenery(buf, cam, t, true, [
+    [depth(stand.x, stand.z), () => drawGolfer(buf, cam, body, [sdx0 / sl, sdy0 / sl])],
+    [Math.min(depth(0, 0), depth(stand.x, stand.z)) - 0.05, () => world.ball(buf, cam, { x: 0, y: 0, z: 0 }, [])],
+  ], (i / N) * ((16 * Math.PI) / 7));
   // the card's own type: what today is, and where to go
   const title = `GOLFLE #${n}`;
   put(buf, title, 4, 4, T);

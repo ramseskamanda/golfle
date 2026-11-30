@@ -1,3 +1,6 @@
+import { F, CX, CY } from './screen.js';
+export { F, CX, CY };
+
 // A pinhole camera with heading (yaw) and a downward pitch, no roll. Because
 // there's no roll, every screen row below the horizon meets the flat ground at
 // a single distance, which is what lets the ground render row by row.
@@ -31,7 +34,6 @@ export const same = (a, b) =>
 
 // The view at address: behind the ball and a little to its right, so the
 // golfer stands left of the line. Putting brings the camera in and down.
-export const F = 250, CX = 160, CY = 88;
 export function addressCamera(bx, bz, heading, putt) {
   const back = putt ? 5 : 6.6, hgt = putt ? 1.7 : 2.0, pitch = putt ? 0.12 : 0.055, side = putt ? 0.55 : 0.35;
   const fx = Math.sin(heading), fz = Math.cos(heading);
