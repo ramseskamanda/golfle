@@ -502,6 +502,7 @@ export function createWorld(hole) {
   // Full shots: four dots along the line the ball leaves on, each with its
   // shadow on the ground, so you read the start line and the launch angle.
   function launch(buf, cam, bx, bz, k) {
+    if (!k) return;
     for (let i = 1; i <= 4; i++) {
       const d = i * 1.15, x = bx + k.dx * d, y = 0.05 + k.dy * d, z = bz + k.dz * d;
       if (project(cam, x, 0, z, P)) shadePx(buf, Math.round(P.x - 0.5), Math.round(P.y - 0.5));

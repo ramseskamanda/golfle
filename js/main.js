@@ -334,7 +334,7 @@ function update(dt, t) {
 // ---- render -----------------------------------------------------------------
 
 let render = function (t, dt) {
-  if (!img) return;
+  if (!img || !g.stand) return; // nothing to draw until the window has a size and the hole is set up
   const cam = currentCam();
   if (!same(cam, lastCam)) { world.backdrop(cam, bg, types); lastCam = cam; }
   buf.set(bg);
