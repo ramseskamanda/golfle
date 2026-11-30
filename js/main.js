@@ -334,6 +334,7 @@ function update(dt, t) {
 // ---- render -----------------------------------------------------------------
 
 let render = function (t, dt) {
+  if (!img) return;
   const cam = currentCam();
   if (!same(cam, lastCam)) { world.backdrop(cam, bg, types); lastCam = cam; }
   buf.set(bg);
@@ -484,10 +485,14 @@ addEventListener('keyup', (e) => {
 
 const stage = document.getElementById('stage');
 function fit() {
-  const dpr = devicePixelRatio || 1, vw = stage.clientWidth * dpr, vh = stage.clientHeight * dpr;
+  const dpr = devicePixelRatio || 1;
+  let vw = stage.clientWidth * dpr, vh = stage.clientHeight * dpr;
+  // before the page has a layout (a background tab, a pane opening) sizes can be 0
+  if (!vw || !vh) { vw = innerWidth * dpr; vh = innerHeight * dpr; }
+  if (!vw || !vh) { requestAnimationFrame(fit); return; }
   const portrait = vh > vw * 1.05, [bw, bh] = portrait ? [180, 320] : [320, 180];
   const k = Math.max(1, Math.floor(Math.min(vw / bw, vh / bh)));
-  const w = Math.min(portrait ? 270 : 480, Math.floor(vw / k)), h = Math.min(portrait ? 480 : 270, Math.floor(vh / k));
+  const w = Math.max(bw, Math.min(portrait ? 270 : 480, Math.floor(vw / k))), h = Math.max(bh, Math.min(portrait ? 480 : 270, Math.floor(vh / k)));
   if (w !== W || h !== H || !img) {
     setSize(w, h);
     cv.width = w; cv.height = h;
@@ -500,7 +505,7 @@ function fit() {
   cv.style.height = `${(h * k) / dpr}px`;
   if (g.stand) wake();
 }
-addEventListener('resize', fit);
+new ResizeObserver(fit).observe(stage);
 fit();
 
 sfx.setMuted(!ui.settings.sound);
