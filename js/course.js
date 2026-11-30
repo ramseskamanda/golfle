@@ -9,8 +9,8 @@ import { dsin, dcos, rng, TAU } from './math.js';
 export const OB = 0, ROUGH = 1, FAIRWAY = 2, FRINGE = 3, GREEN = 4, SAND = 5, WATER = 6, TEE = 7, CUT = 8;
 export const SURF_NAME = ['OUT OF BOUNDS', 'ROUGH', 'FAIRWAY', 'FRINGE', 'GREEN', 'BUNKER', 'WATER', 'TEE', 'FIRST CUT'];
 
-// Golfle #1 is 1 December 2026; a new hole every day at midnight UTC.
-export const EPOCH = Date.UTC(2026, 11, 1);
+// Golfle #1 is 30 November 2026, launch day; a new hole every day at midnight UTC.
+export const EPOCH = Date.UTC(2026, 10, 30);
 export const dayNumber = (now = Date.now()) => Math.max(1, Math.floor((now - EPOCH) / 864e5) + 1);
 export const dateOf = (n) => new Date(EPOCH + (n - 1) * 864e5);
 
