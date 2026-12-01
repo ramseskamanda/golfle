@@ -148,8 +148,8 @@ const strips = regions.map((rg) => {
 });
 const base = png(W, H, frames[0]);
 const longDate = day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-const where = hole.real ? `a real hole: ${hole.real.course.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}, hole ${hole.real.ref} (map data © OpenStreetMap contributors)` : 'at sunset in Miami';
-const alt = `Golfle #${n}, ${longDate}: today's hole is a ${hole.yards}-yard par ${hole.par}, ${where}. Play it at ${SITE}`;
+const where = hole.real ? `: a real hole, ${hole.real.course.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())} hole ${hole.real.ref} (map data © OpenStreetMap contributors)` : ' at sunset in Miami';
+const alt = `Golfle #${n}, ${longDate}: today's hole is a ${hole.yards}-yard par ${hole.par}${where}. Play it at ${SITE}`;
 const svg = [
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W * 3}" height="${H * 3}" role="img" aria-label="${alt}">`,
   `<title>${alt}</title>`,
