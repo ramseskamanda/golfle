@@ -153,7 +153,8 @@ export function createHud(hole) {
       put(buf, ss, ((W - textWidth(ss)) / 2) | 0, by - 9, sc);
     } else if (g.hint && g.state === 'aim') {
       const hs = 'DRAG ↔ TO AIM · PULL ↓ TO SWING';
-      const hy = W < 280 ? H - 64 : 30; // narrow screens: above the thumb, clear of the title and map
+      // narrow screens: above the thumb; Sundays: below the longer course details
+      const hy = W < 280 ? H - 64 : hole.real ? 76 : 30;
       put(buf, hs, ((W - textWidth(hs)) / 2) | 0, hy, T);
       const h2 = g.touch ? 'TAP THE SHAPE: DRAW, FADE, HIGH, STINGER' : 'HOLD A, D, W OR S: DRAW, FADE, HIGH, STINGER';
       put(buf, h2, ((W - textWidth(h2)) / 2) | 0, hy + 8, D);
