@@ -97,7 +97,7 @@ function open(title, ...body) {
 
 function footer() {
   return el('p', { class: 'small' },
-    'Made by ', el('a', { href: 'https://github.com/ramseskamanda' }, '@ramseskamanda'), ' · ',
+    '© 2026 ', el('a', { href: 'https://github.com/ramseskamanda' }, 'Ramses Kamanda'), ' · ',
     el('a', { href: 'https://github.com/ramseskamanda/golfle' }, 'source'), ' · ',
     el('a', { href: 'https://github.com/ramseskamanda/golfle/issues' }, 'feedback'),
     el('br'),
