@@ -1,7 +1,7 @@
 // The game: state, input, the camera and a frame loop that only runs while
 // something moves (and ticks at 10 fps for the idle life otherwise).
 
-import { makeHole, dayNumber, launched, SURF_NAME, OB, ROUGH, FAIRWAY, FRINGE, GREEN, SAND, WATER, TEE, CUT } from './course.js';
+import { holeOf, realHoleAt, dayNumber, launched, SURF_NAME, OB, ROUGH, FAIRWAY, FRINGE, GREEN, SAND, WATER, TEE, CUT } from './course.js';
 import { CLUBS, PUTTER, LIE, SHAPES, pickClub, MAX_POWER, calibrate, launch, strike, step, rollOf, dropPoint, FLY, ROLL, REST, HOLED, SPLASH, E_LAND, E_TREE, E_LIP, DT } from './physics.js';
 import { camera, same, addressCamera, F, CX, CY } from './camera.js';
 import { createWorld, W, H } from './world.js';
@@ -20,7 +20,9 @@ let img, buf, bg, types, prev; // sized to the window by fit()
 calibrate();
 // today's hole, or a past one with ?n=12
 const today = dayNumber(), asked = parseInt(new URLSearchParams(location.search).get('n'), 10);
-const hole = makeHole(asked >= 1 && (asked <= today || location.search.includes('debug')) ? asked : today);
+const debugReal = location.search.includes('debug') ? parseInt(new URLSearchParams(location.search).get('real'), 10) : NaN;
+const dayN = asked >= 1 && (asked <= today || location.search.includes('debug')) ? asked : today;
+const hole = (debugReal >= 0 && (await realHoleAt(dayN, debugReal))) || (await holeOf(dayN));
 // only today's round is kept and shared (not in the preview before launch, nor in debug)
 const official = hole.number === today && launched() && !location.search.includes('debug');
 const world = createWorld(hole);

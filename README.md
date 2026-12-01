@@ -2,7 +2,7 @@
 
 One hole of golf a day, at sunset in Miami. **[Play today's hole](https://ramseskamanda.github.io/golfle/)**
 
-Everyone gets the same hole each day, built from the date. Your first round counts; after that it's practice. When you hole out, share your score as text or as a picture of the finished hole, and keep a streak going.
+Everyone gets the same hole each day, built from the date. **On Sundays the hole is real:** one hole from a course somewhere in the world, drawn from OpenStreetMap. It might be yours. Your first round counts; after that it's practice. When you hole out, share your score as text or as a picture of the finished hole, and keep a streak going.
 
 ## How to play
 
@@ -24,6 +24,12 @@ Hand-written JavaScript on a 320×180 canvas: no dependencies, no build step, no
 - **The hole:** generated from the day's number: doglegs, groves of broad trees, ponds, creeks, bunkers, the bay. Every layout is checked for fairness before it's used: a clear tee shot, somewhere to lay up short of each corner and an open way home.
 - **Sounds:** synthesised as they play.
 - **The README card:** [`tools/card.mjs`](tools/card.mjs) draws today's hole with the same code and packs it into a small animated SVG, about 15 KB. A GitHub Action in [ramseskamanda/ramseskamanda](https://github.com/ramseskamanda/ramseskamanda) runs it every day at midnight UTC.
+
+## Sunday holes and their data
+
+[`tools/real.mjs`](tools/real.mjs) imports them. It looks in a few dozen cities for public courses with at least nine mapped holes, skipping courses tagged private and a short list of famous championship venues. It converts the most interesting holes to Golfle's format: tee, fairways, green, pin, bunkers, water and trees, turned to play into the sunset. They're saved in [`js/real/`](js/real/): a small index plus one file per hole, so a Sunday downloads only its own. The index is only ever appended to, so each past Sunday keeps its hole.
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database Licence](https://opendatacommons.org/licenses/odbl/). The hole data in `js/real/` is shared under the same licence. Golfle is not affiliated with any of the courses.
 
 ## Run it locally
 

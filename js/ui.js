@@ -4,7 +4,7 @@
 
 import { text, textWidth } from './font.js';
 import { col } from './palette.js';
-import { makeHole, dayNumber, dateOf, launched } from './course.js';
+import { infoOf, dayNumber, dateOf, launched } from './course.js';
 import { analyticsOn } from './analytics.js';
 
 const SCORES = [['HOLE IN ONE', (d, n) => n === 1], ['EAGLE', (d) => d <= -2], ['BIRDIE', (d) => d === -1], ['PAR', (d) => d === 0], ['BOGEY', (d) => d === 1], ['DOUBLE+', (d) => d >= 2]];
@@ -20,17 +20,17 @@ export function saveSettings() { write(SETTINGS, settings); }
 function read(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }
 function write(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } }
 
-export function history() {
+export async function history() {
   const today = dayNumber(), out = [];
   for (let n = 1; n <= today; n++) {
     const r = read(`golfle:${n}`).result;
-    if (r) out.push({ n, strokes: r.strokes, card: r.card, par: makeHole(n).par });
+    if (r) out.push({ n, strokes: r.strokes, card: r.card, par: (await infoOf(n)).par });
   }
   return out;
 }
 
-export function stats() {
-  const h = history(), today = dayNumber(), byDay = new Map(h.map((r) => [r.n, r]));
+export async function stats() {
+  const h = await history(), today = dayNumber(), byDay = new Map(h.map((r) => [r.n, r]));
   let streak = 0;
   for (let n = byDay.has(today) ? today : today - 1; byDay.has(n); n--) streak++;
   let best = 0, run = 0;
@@ -101,6 +101,8 @@ function footer() {
     el('a', { href: 'https://github.com/ramseskamanda/golfle' }, 'source'), ' · ',
     el('a', { href: 'https://github.com/ramseskamanda/golfle/issues' }, 'feedback'),
     el('br'),
+    'Sunday holes: map data © ', el('a', { href: 'https://www.openstreetmap.org/copyright' }, 'OpenStreetMap contributors'), ', not affiliated with the courses.',
+    el('br'),
     analyticsOn() ? 'No cookies, no accounts. Visits are counted anonymously with GoatCounter.' : 'No cookies, no accounts, no tracking.',
   );
 }
@@ -116,6 +118,7 @@ export function showHelp() {
     ),
     el('p', {}, el('b', {}, 'Read the map. '), 'Doglegs, trees and water you can’t see from the tee are on it. Cut a corner, bend one round it, or lay up.'),
     el('p', {}, 'Your first round each day counts; after that it’s practice. A new hole comes every day at midnight UTC.'),
+    el('p', {}, el('b', {}, 'Sundays are real. '), 'Each Sunday’s hole is a real one from a course somewhere in the world, drawn from OpenStreetMap. It might be yours.'),
     footer(),
   );
 }
@@ -132,8 +135,8 @@ function countdown() {
   return el('p', { class: 'next' }, launched() ? 'Next hole in ' : 'Golfle #1 opens in ', span);
 }
 
-export function showStats({ share, shareCard }) {
-  const s = stats(), max = Math.max(1, ...s.dist), t = s.today;
+export async function showStats({ share, shareCard }) {
+  const s = await stats(), max = Math.max(1, ...s.dist), t = s.today;
   const todayIdx = t ? bucket(t.strokes, t.par) : -1;
   open('STATISTICS',
     el('div', { class: 'nums' },
@@ -157,13 +160,14 @@ export function showStats({ share, shareCard }) {
   );
 }
 
-export function showMenu({ onSound }) {
+export async function showMenu({ onSound }) {
   const today = dayNumber(), rows = [];
   if (launched()) {
     for (let n = today; n >= 1; n--) {
-      const h = makeHole(n), r = read(`golfle:${n}`).result;
+      const h = await infoOf(n), r = read(`golfle:${n}`).result;
+      const where = h.real ? ` · ${h.real.course.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}, hole ${h.real.ref}` : '';
       rows.push(el('li', {}, el('a', { href: n === today ? location.pathname : `?n=${n}` }, `#${n} · ${fmtDate(n)}`),
-        el('span', {}, ` par ${h.par}, ${h.yards} y`), el('span', { class: 'score' }, r ? `${r.strokes} (${rel(r.strokes - h.par)})` : n === today ? 'today' : '')));
+        el('span', {}, `${where} · par ${h.par}, ${h.yards} y`), el('span', { class: 'score' }, r ? `${r.strokes} (${rel(r.strokes - h.par)})` : n === today ? 'today' : '')));
     }
   }
   const toggle = (key, label, after) => el('label', { class: 'opt' },

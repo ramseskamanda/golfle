@@ -102,8 +102,17 @@ export function createHud(hole) {
     put(buf, title, 4, 4);
     put(buf, `PAR ${hole.par}`, 9 + textWidth(title), 4, D);
     put(buf, `${hole.yards} YDS`, 4, 12, D);
-    put(buf, `SHOT ${g.strokes + (g.state === 'aim' || g.state === 'back' || g.state === 'down' ? 1 : 0)}`, 4, 20, D);
-    if (g.practice) put(buf, g.preview ? 'PREVIEW' : 'PRACTICE', 4, 28, D);
+    let y = 20;
+    if (hole.real) {
+      // Sundays: where in the world this hole is, and who mapped it
+      const room = Math.floor((iconX(0) - 10) / 4), name = hole.real.course;
+      put(buf, `HOLE ${hole.real.ref}, ${hole.real.area}`, 4, y, A);
+      put(buf, name.length > room ? `${name.slice(0, room - 1)}.` : name, 4, y + 8, A);
+      put(buf, 'MAP (C) OPENSTREETMAP', 4, y + 16, D);
+      y += 24;
+    }
+    put(buf, `SHOT ${g.strokes + (g.state === 'aim' || g.state === 'back' || g.state === 'down' ? 1 : 0)}`, 4, y, D);
+    if (g.practice) put(buf, g.preview ? 'PREVIEW' : 'PRACTICE', 4, y + 8, D);
     minimap(buf, g, t);
     if (!g.card4share) icons(buf);
 

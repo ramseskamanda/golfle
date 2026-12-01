@@ -7,7 +7,7 @@
 
 import { deflateSync, crc32 } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
-import { makeHole, dayNumber, dateOf, TEE } from '../js/course.js';
+import { holeOf, dayNumber, dateOf, TEE } from '../js/course.js';
 import { CLUBS, LIE, calibrate, pickClub } from '../js/physics.js';
 import { addressCamera, CX, CY } from '../js/camera.js';
 import { createWorld, W, H } from '../js/world.js';
@@ -22,7 +22,7 @@ const SITE = 'https://ramseskamanda.github.io/golfle/';
 
 // ---- set the scene: the tee, the club a caddie would pick, aimed down the line
 calibrate();
-const hole = makeHole(n);
+const hole = await holeOf(n);
 const world = createWorld(hole);
 const hud = createHud(hole);
 const toPin = Math.hypot(hole.pin.x, hole.pin.z);
@@ -70,6 +70,11 @@ function frame(i) {
   put(buf, `PAR ${hole.par}`, 9 + textWidth(title), 4, D);
   put(buf, `${hole.yards} YDS · ${windMph} MPH`, 4, 12, D);
   put(buf, date, 4, 20, D);
+  if (hole.real) {
+    put(buf, `SUNDAY: HOLE ${hole.real.ref}, ${hole.real.area}`, 4, 28, A);
+    put(buf, hole.real.course, 4, 36, A);
+    put(buf, 'MAP DATA (C) OPENSTREETMAP CONTRIBUTORS', 4, H - 10, D);
+  }
   hud.minimap(buf, { state: 'card', ball: { x: 0, z: 0 }, heading, guide: 0 }, 0);
   const cta = "PLAY TODAY'S HOLE >";
   put(buf, cta, W - 4 - textWidth(cta), H - 10, A);
@@ -143,7 +148,8 @@ const strips = regions.map((rg) => {
 });
 const base = png(W, H, frames[0]);
 const longDate = day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-const alt = `Golfle #${n}, ${longDate}: today's hole is a ${hole.yards}-yard par ${hole.par} at sunset in Miami. Play it at ${SITE}`;
+const where = hole.real ? `a real hole: ${hole.real.course.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}, hole ${hole.real.ref} (map data © OpenStreetMap contributors)` : 'at sunset in Miami';
+const alt = `Golfle #${n}, ${longDate}: today's hole is a ${hole.yards}-yard par ${hole.par}, ${where}. Play it at ${SITE}`;
 const svg = [
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W * 3}" height="${H * 3}" role="img" aria-label="${alt}">`,
   `<title>${alt}</title>`,

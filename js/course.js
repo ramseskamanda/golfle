@@ -50,7 +50,60 @@ function seedOf(n, k) {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+// ---- Sundays: a real hole from somewhere in the world -------------------------------
+// The holes come from OpenStreetMap (see tools/real.mjs) and load only on Sundays.
+
+export const isSunday = (n) => dateOf(n).getUTCDay() === 0;
+let firstSunday = 1;
+while (!isSunday(firstSunday)) firstSunday++;
+// A small index (course, area, hole, par, yards) lists them; each hole's
+// shapes are in their own file, so a Sunday downloads only its own.
+let INDEX = null, SCHEDULE = [];
+const GEO = new Map();
+async function loadIndex() {
+  if (!INDEX) {
+    try { const m = await import('./real/index.js'); INDEX = m.default; SCHEDULE = m.schedule || []; } catch { INDEX = []; }
+  }
+  return INDEX;
+}
+function slot(n) {
+  if (!INDEX || !INDEX.length || !isSunday(n) || n < firstSunday) return -1;
+  const k = Math.floor((n - firstSunday) / 7);
+  return k < SCHEDULE.length ? SCHEDULE[k] : k % INDEX.length;
+}
+
+// The hole for a day, fetching a Sunday's real hole first.
+export async function holeOf(n) {
+  if (isSunday(n)) {
+    await loadIndex();
+    const i = slot(n);
+    if (i >= 0 && !GEO.has(i)) { try { GEO.set(i, (await import(`./real/${i}.js`)).default); } catch { /* offline: a generated hole */ } }
+  }
+  return makeHole(n);
+}
+
+// Par, length and, on Sundays, the course: without building the hole.
+export async function infoOf(n) {
+  if (isSunday(n)) {
+    await loadIndex();
+    const i = slot(n);
+    if (i >= 0) return { par: INDEX[i].par, yards: INDEX[i].yards, real: INDEX[i] };
+  }
+  const h = makeHole(n);
+  return { par: h.par, yards: h.yards };
+}
+
+// For testing: real hole i on day n, whatever the weekday.
+export async function realHoleAt(n, i) {
+  await loadIndex();
+  if (!INDEX[i]) return null;
+  if (!GEO.has(i)) GEO.set(i, (await import(`./real/${i}.js`)).default);
+  return buildReal(n, { ...INDEX[i], ...GEO.get(i) });
+}
+
 export function makeHole(n) {
+  const i = slot(n);
+  if (i >= 0 && GEO.has(i)) { const h = buildReal(n, { ...INDEX[i], ...GEO.get(i) }); if (h) return h; }
   for (let k = 0; k < 200; k++) {
     const h = build(n, k);
     if (h) return h;
@@ -324,5 +377,180 @@ function build(n, k) {
     wind: { x: ws * dcos(wa), z: ws * dsin(wa) },
     slope,
     bounds: { x0: minX - 75, x1: maxX + 75, z0: -30, z1: gz + 60 },
+  };
+}
+
+// A real hole: polygons in decimetres, the tee at the origin, the green ahead.
+function buildReal(n, d) {
+  const R = rng(seedOf(n, 977));
+  const between = (a, b) => a + R() * (b - a);
+  const flat = (a) => a.map((v) => v / 10);
+  function poly(a) {
+    const p = flat(a);
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
+    return { p, x0, x1, z0, z1 };
+  }
+  function inPoly(P, x, z) {
+    if (x < P.x0 || x > P.x1 || z < P.z0 || z > P.z1) return false;
+    const p = P.p;
+    let c = false;
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+      const zi = p[i + 1], zj = p[j + 1];
+      if (zi > z !== zj > z && x < ((p[j] - p[i]) * (z - zi)) / (zj - zi) + p[i]) c = !c;
+    }
+    return c;
+  }
+  function edge(P, x, z) {
+    const p = P.p;
+    let best = 1e18;
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+      const ax = p[j], az = p[j + 1], ex = p[i] - ax, ez = p[i + 1] - az;
+      let t = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1);
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const dx = x - ax - ex * t, dz = z - az - ez * t, dd = dx * dx + dz * dz;
+      if (dd < best) best = dd;
+    }
+    return Math.sqrt(best);
+  }
+  const near = (P, x, z, m) => x > P.x0 - m && x < P.x1 + m && z > P.z0 - m && z < P.z1 + m;
+
+  const G = poly(d.green), tees = d.tees.map(poly), fairways = d.fairways.map(poly), bunkers = d.bunkers.map(poly);
+  // a lake mapped with islands arrives as its outer edge only: if one covers the
+  // tee or the pin, its island was lost, so leave that lake out
+  const ponds = d.water.map(poly).filter((w) => !inPoly(w, 0, 0) && !inPoly(w, d.pin[0] / 10, d.pin[1] / 10));
+  const path = flat(d.line);
+  let pin = { x: d.pin[0] / 10, z: d.pin[1] / 10 };
+  let gx = 0, gz = 0;
+  for (let i = 0; i < G.p.length; i += 2) { gx += G.p[i]; gz += G.p[i + 1]; }
+  gx /= G.p.length / 2; gz /= G.p.length / 2;
+  // crescent and double greens: the average point can fall off the green, so
+  // trust the mapped pin, else the centre, else the nearest point inside
+  if (!inPoly(G, pin.x, pin.z)) {
+    if (inPoly(G, gx, gz)) pin = { x: gx, z: gz };
+    else {
+      let best = null;
+      for (let i = 0; i < G.p.length; i += 2) {
+        for (const k of [0.25, 0.5, 0.75]) {
+          const x = G.p[i] + (gx - G.p[i]) * k, z = G.p[i + 1] + (gz - G.p[i + 1]) * k;
+          if (inPoly(G, x, z) && (!best || dist(x, z, gx, gz) < dist(best.x, best.z, gx, gz))) best = { x, z };
+        }
+      }
+      if (!best) return null;
+      pin = best;
+    }
+  }
+
+  let minX = -20, maxX = 20, maxZ = 0;
+  for (const P of [G, ...tees, ...fairways, ...bunkers, ...ponds]) { minX = Math.min(minX, P.x0); maxX = Math.max(maxX, P.x1); maxZ = Math.max(maxZ, P.z1); }
+  for (let i = 0; i < path.length; i += 2) { minX = Math.min(minX, path[i]); maxX = Math.max(maxX, path[i]); maxZ = Math.max(maxZ, path[i + 1]); }
+  const far = { x0: minX - 150, x1: maxX + 150, z0: -160, z1: maxZ + 170 };
+
+  function surf(x, z) {
+    if (x < far.x0 || x > far.x1 || z < far.z0 || z > far.z1) return WATER;
+    for (let i = 0; i < ponds.length; i++) if (inPoly(ponds[i], x, z)) return WATER;
+    for (let i = 0; i < bunkers.length; i++) if (inPoly(bunkers[i], x, z)) return SAND;
+    if (near(G, x, z, 2)) {
+      if (inPoly(G, x, z)) return GREEN;
+      if (edge(G, x, z) < 1.8) return FRINGE;
+    }
+    for (let i = 0; i < tees.length; i++) if (inPoly(tees[i], x, z)) return TEE;
+    for (let i = 0; i < fairways.length; i++) {
+      const F = fairways[i];
+      if (!near(F, x, z, 1.6)) continue;
+      if (inPoly(F, x, z)) return FAIRWAY;
+      if (edge(F, x, z) < 1.6) return CUT;
+    }
+    if (polyDist(path, x, z) > 55) return OB;
+    return ROUGH;
+  }
+  if (surf(pin.x, pin.z) !== GREEN || surf(0, 0) === WATER) return null;
+
+  // the line of play, its length and its bends
+  const cum = [0];
+  for (let i = 2; i < path.length; i += 2) cum.push(cum[cum.length - 1] + dist(path[i - 2], path[i - 1], path[i], path[i + 1]));
+  const L = cum[cum.length - 1];
+  function pointAt(s) {
+    for (let i = 1; i < cum.length; i++) {
+      if (s <= cum[i] || i === cum.length - 1) {
+        const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), j = (i - 1) * 2;
+        const ex = path[j + 2] - path[j], ez = path[j + 3] - path[j + 1], el = Math.sqrt(ex * ex + ez * ez) || 1;
+        return { x: path[j] + ex * t, z: path[j + 1] + ez * t, fx: ex / el, fz: ez / el };
+      }
+    }
+  }
+  const corners = [];
+  for (let i = 1; i < cum.length - 1; i++) {
+    const a = pointAt(cum[i] - 0.5), b = pointAt(cum[i] + 0.5), cross = a.fx * b.fz - a.fz * b.fx, dotp = a.fx * b.fx + a.fz * b.fz;
+    if (dotp < 0.98) corners.push({ s: cum[i], x: path[i * 2], z: path[i * 2 + 1], inX: a.fx, inZ: a.fz, side: cross < 0 ? 1 : -1, angle: (cross < 0 ? 1 : -1) * (1 - dotp) });
+  }
+  function aimPoint(x0, z0, reach) {
+    if (dist(x0, z0, pin.x, pin.z) <= reach * 1.08) return pin;
+    polyDist(path, x0, z0);
+    const s0 = cum[seg] + segT * (cum[seg + 1] - cum[seg]);
+    let s = s0 + reach;
+    for (const c of corners) if (c.s > s0 + 20 && s > c.s) { s = c.s; break; }
+    return s >= L - 10 ? pin : pointAt(s);
+  }
+
+  // Trees from the map: palms in the tropics, broad trees elsewhere. None on the tee shot.
+  const palms = [], trees = [];
+  for (const [tx, tz] of d.trees) {
+    const x = tx / 10, z = tz / 10, v = surf(x, z);
+    if (v === WATER || v === SAND || v === GREEN || v === FAIRWAY || v === TEE || polyDist(path, x, z) < 5) continue;
+    if (z < 50 && Math.abs(x) < 6) continue;
+    if (d.tropic) {
+      const a = R() * TAU, lean = 0.05 + R() * 0.2;
+      palms.push({ x, z, h: between(8, 12.5), lx: dcos(a) * lean, lz: dsin(a) * lean, ph: R() * TAU, n: 7 + ((R() * 3) | 0) });
+    } else {
+      const r = between(2.8, 4.4), lumps = [];
+      for (let i = 0, m = 4 + ((R() * 3) | 0); i < m; i++) {
+        const a = R() * TAU, dd = r * between(0.2, 0.55);
+        lumps.push([dcos(a) * dd, between(-0.2, 0.35) * r, dsin(a) * dd, r * between(0.45, 0.7)]);
+      }
+      trees.push({ x, z, r, h: between(6.5, 11), lumps, ph: R() * TAU });
+    }
+  }
+
+  // Where the map has few trees, add scenery: in the rough, well off the line
+  // of play, so the hole looks lived-in without playing differently.
+  for (let s = 10; s < L + 30 && palms.length + trees.length < 34; s += between(12, 22)) {
+    const p = pointAt(Math.min(s, L));
+    for (const side of [-1, 1]) {
+      const off = side * between(30, 52), x = p.x + p.fz * off, z = p.z - p.fx * off, v = surf(x, z);
+      if ((v !== ROUGH && v !== OB) || polyDist(path, x, z) < 26 || R() < 0.3) continue;
+      if (d.tropic) {
+        const a = R() * TAU, lean = 0.05 + R() * 0.2;
+        palms.push({ x, z, h: between(8, 12.5), lx: dcos(a) * lean, lz: dsin(a) * lean, ph: R() * TAU, n: 7 + ((R() * 3) | 0) });
+      } else {
+        const r = between(2.8, 4.4), lumps = [];
+        for (let i = 0, m = 4 + ((R() * 3) | 0); i < m; i++) {
+          const a = R() * TAU, dd = r * between(0.2, 0.55);
+          lumps.push([dcos(a) * dd, between(-0.2, 0.35) * r, dsin(a) * dd, r * between(0.45, 0.7)]);
+        }
+        trees.push({ x, z, r, h: between(6.5, 11), lumps, ph: R() * TAU });
+      }
+    }
+  }
+
+  const sm = between(0.05, 0.14), sa = R() * TAU, wr = R(), ws = 6.2 * wr * (0.35 + 0.65 * wr), wa = R() * TAU;
+  const toPin = L + dist(path[path.length - 2], path[path.length - 1], pin.x, pin.z) * (pin.z >= path[path.length - 1] ? 1 : -1);
+  const grx = (G.x1 - G.x0) / 2, grz = (G.z1 - G.z0) / 2;
+  return {
+    number: n,
+    par: d.par,
+    yards: Math.round(toPin * 1.0936),
+    real: { course: d.course, area: d.area, ref: d.ref },
+    tee: { x: 0, z: 0 },
+    pin,
+    green: { cx: gx, cz: gz, rx: grx, rz: grz, c: 1, s: 0, r: Math.max(grx, grz) + 1 },
+    surf,
+    palms,
+    trees,
+    corners,
+    aimPoint,
+    wind: { x: ws * dcos(wa), z: ws * dsin(wa) },
+    slope: { x: sm * dcos(sa), z: sm * dsin(sa) },
+    bounds: { x0: minX - 40, x1: maxX + 40, z0: -30, z1: maxZ + 50 },
   };
 }
